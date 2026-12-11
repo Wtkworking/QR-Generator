@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QR Forge - Custom QR Code Generator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/qr-code-styling@1.6.0-rc.1/lib/qr-code-styling.min.js"></script>
+  <style>
+    /* แนวคิด: ห้องควบคุมโรงงานยุคใหม่ พื้นเหล็กเข้ม + แสงเตือนสีอำพัน + นีออนฟ้า
+       เลย์เอาต์: แผงควบคุม (ซ้าย) คู่กับช่องผลิตชิ้นงาน (ขวา) ซ้อนเป็นคอลัมน์เดียวบนมือถือ */
+    :root {
+      color-scheme: dark;
+      --steel-900: #090c11;
+      --steel-800: #10151d;
+      --steel-700: #18202b;
+      --steel-600: #263242;
+      --line: #2f3d50;
+      --text: #e8eef6;
+      --muted: #8fa0b5;
+      --amber: #ffb020;
+      --amber-deep: #e07a00;
+      --cyan: #35e0ff;
+      --ok: #45e08a;
+      --font-display: "Chakra Petch", "IBM Plex Sans Thai", "Leelawadee UI", Tahoma, sans-serif;
+      --font-body: "IBM Plex Sans Thai", "Leelawadee UI", Tahoma, sans-serif;
+      --font-mono: "IBM Plex Mono", Consolas, monospace;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { min-height: 100%; }
+    body {
+      margin: 0;
+      padding: 28px 16px;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-family: var(--font-body);
+      line-height: 1.6;
+      color: var(--text);
+      background:
+        radial-gradient(900px 500px at 85% -10%, rgba(53,224,255,.10), transparent 60%),
+        radial-gradient(800px 520px at 5% 110%, rgba(255,176,32,.12), transparent 60%),
+        linear-gradient(rgba(53,224,255,.045) 1px, transparent 1px) 0 0 / 32px 32px,
+        linear-gradient(90deg, rgba(53,224,255,.045) 1px, transparent 1px) 0 0 / 32px 32px,
+        var(--steel-900);
+      overflow-x: hidden;
+    }
+    canvas.fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    #gear-canvas { z-index: 0; }
+    #spark-canvas { z-index: 5; }
+
+    /* ---------- ตัวเครื่อง ---------- */
+    .machine {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 880px;
+      background: linear-gradient(160deg, rgba(24,32,43,.92), rgba(16,21,29,.94));
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.03) inset, 0 0 60px rgba(53,224,255,.06);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      transition: transform .18s ease-out;
+      transform-style: preserve-3d;
+      overflow: hidden;
+    }
+    .hazard {
+      height: 10px;
+      background: repeating-linear-gradient(-45deg, var(--amber) 0 14px, #12161d 14px 28px);
+      background-size: 39.6px 100%;
+      animation: belt 1.2s linear infinite;
+      opacity: .9;
+    }
+    @keyframes belt { to { background-position: 39.6px 0; } }
+
+    header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 20px 26px 16px;
+      border-bottom: 1px solid var(--line);
+    }
+    .logo-gear { width: 46px; height: 46px; flex: none; color: var(--amber); filter: drop-shadow(0 0 8px rgba(255,176,32,.55)); animation: spin 9s linear infinite; }
+    header:hover .logo-gear { animation-duration: 1.6s; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .eyebrow { font-family: var(--font-mono); font-size: .72rem; letter-spacing: .16em; color: var(--cyan); text-transform: uppercase; }
+    h1 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: clamp(1.35rem, 4.5vw, 1.8rem);
+      font-weight: 700;
+      letter-spacing: .02em;
+      line-height: 1.2;
+      background: linear-gradient(90deg, #fff 20%, var(--amber) 60%, var(--cyan));
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .status {
+      margin-left: auto;
+      display: flex; align-items: center; gap: 8px;
+      font-family: var(--font-mono); font-size: .74rem; color: var(--muted);
+      padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: rgba(0,0,0,.25);
+      white-space: nowrap;
+    }
+    .led { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); animation: pulse 1.8s ease-in-out infinite; }
+    .status.busy .led { background: var(--amber); box-shadow: 0 0 10px var(--amber); animation-duration: .35s; }
+    @keyframes pulse { 50% { opacity: .35; } }
+
+    .grid { display: grid; grid-template-columns: 1fr 1fr; }
+    .panel { padding: 22px 26px 26px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+    .panel + .panel { border-left: 1px solid var(--line); background: rgba(0,0,0,.18); }
+    .panel-title { font-family: var(--font-mono); font-size: .72rem; letter-spacing: .14em; color: var(--muted); text-transform: uppercase; display: flex; align-items: center; gap: 10px; }
+    .panel-title::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--line), transparent); }
+
+    /* ---------- ฟอร์ม ---------- */
+    .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    label, .label { font-size: .9rem; font-weight: 600; color: #cfd9e6; }
+    input[type="url"], input[type="text"] {
+      width: 100%;
+      padding: 11px 14px;
+      font: inherit; font-size: .95rem;
+      color: var(--text);
+      background: rgba(0,0,0,.35);
+      border: 1.5px solid var(--line);
+      border-radius: 10px;
+      outline: none;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    input::placeholder { color: #5d6d82; }
+    input[type="url"]:focus, input[type="text"]:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(53,224,255,.16), 0 0 22px rgba(53,224,255,.18); }
+
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .switch { position: relative; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
+    .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+    .track { width: 58px; height: 30px; border-radius: 8px; background: #0a0d12; border: 1.5px solid var(--line); position: relative; transition: border-color .2s, box-shadow .2s; flex: none; }
+    .knob { position: absolute; top: 3px; left: 3px; width: 22px; height: 21px; border-radius: 5px; background: linear-gradient(180deg, #5a6a7e, #36424f); box-shadow: 0 2px 4px rgba(0,0,0,.6); transition: transform .22s cubic-bezier(.3,1.6,.5,1), background .2s; }
+    .knob::after { content: ""; position: absolute; inset: 5px 9px; border-radius: 2px; background: rgba(0,0,0,.35); }
+    .switch input:checked + .track { border-color: var(--amber); box-shadow: 0 0 16px rgba(255,176,32,.35); }
+    .switch input:checked + .track .knob { transform: translateX(28px); background: linear-gradient(180deg, #ffd27a, var(--amber-deep)); }
+    .switch input:focus-visible + .track { outline: 2px solid var(--cyan); outline-offset: 3px; }
+    .switch-state { font-family: var(--font-mono); font-size: .78rem; color: var(--muted); min-width: 2.4em; }
+    .switch input:checked ~ .switch-state { color: var(--amber); }
+
+    .logo-zone { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .3s ease, opacity .3s ease; }
+    .logo-zone.off { grid-template-rows: 0fr; opacity: 0; pointer-events: none; }
+    .logo-zone > div { overflow: hidden; min-height: 0; }
+    .drop {
+      position: relative;
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 12px;
+      border: 1.5px dashed var(--line);
+      border-radius: 10px;
+      background: rgba(0,0,0,.25);
+      cursor: pointer;
+      transition: border-color .2s, background .2s;
+    }
+    .drop:hover, .drop.drag, .drop:focus-within { border-color: var(--amber); background: rgba(255,176,32,.06); }
+    .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+    .thumb { width: 40px; height: 40px; flex: none; border-radius: 8px; background: #fff center / contain no-repeat; border: 1px solid var(--line); }
+    .drop-text { min-width: 0; font-size: .85rem; color: var(--muted); }
+    .drop-text b { display: block; color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .link-btn { align-self: flex-start; margin-top: 6px; padding: 2px 0; background: none; border: 0; color: var(--cyan); font: inherit; font-size: .8rem; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+    .link-btn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+
+    .swatches { display: grid; grid-template-columns: repeat(6, 34px); gap: 10px; }
+    .swatch { width: 34px; height: 34px; border-radius: 9px; border: 2px solid var(--line); background: var(--c); cursor: pointer; padding: 0; transition: transform .15s, box-shadow .2s, border-color .2s; }
+    .swatch:hover { transform: translateY(-2px) rotate(8deg); }
+    .swatch[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,.12), 0 0 18px var(--c); }
+    .swatch:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+
+    .btn-group { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+    .btn {
+      position: relative; overflow: hidden;
+      flex: 1 1 150px;
+      padding: 13px 12px;
+      border-radius: 10px;
+      font-family: var(--font-display); font-size: .98rem; font-weight: 600; letter-spacing: .02em;
+      cursor: pointer;
+      transition: transform .1s, box-shadow .2s, filter .2s;
+    }
+    .btn:active { transform: translateY(2px) scale(.985); }
+    .btn:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+    .btn-generate { color: #1a1204; border: 0; background: linear-gradient(180deg, #ffc955, var(--amber) 55%, var(--amber-deep)); box-shadow: 0 6px 0 #8a4b00, 0 10px 26px rgba(255,176,32,.35); }
+    .btn-generate:active { box-shadow: 0 3px 0 #8a4b00, 0 6px 16px rgba(255,176,32,.35); }
+    .btn-download { color: var(--cyan); background: rgba(53,224,255,.07); border: 1.5px solid var(--cyan); box-shadow: 0 0 18px rgba(53,224,255,.18), inset 0 0 18px rgba(53,224,255,.08); }
+    .btn:hover { filter: brightness(1.1); }
+    .btn::after { content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.45), transparent); transform: skewX(-20deg); }
+    .btn:hover::after { animation: sheen .7s ease; }
+    @keyframes sheen { to { left: 130%; } }
+
+    /* ---------- ช่องผลิต ---------- */
+    .bay { position: relative; align-self: center; padding: 26px; margin: 6px 0; }
+    .ring { position: absolute; inset: -6px; color: var(--cyan); opacity: .35; animation: spin 40s linear infinite reverse; pointer-events: none; }
+    .ring svg { width: 100%; height: 100%; }
+    .plate {
+      position: relative;
+      width: 284px; max-width: 100%;
+      padding: 12px;
+      background: #fff;
+      border-radius: 14px;
+      box-shadow: 0 0 0 1px rgba(255,255,255,.2), 0 18px 40px rgba(0,0,0,.55), 0 0 50px rgba(53,224,255,.2);
+      overflow: hidden;
+    }
+    .plate.stamp { animation: stamp .45s cubic-bezier(.2,1.6,.4,1); }
+    @keyframes stamp { 0% { transform: scale(.9) rotate(-2deg); } 100% { transform: none; } }
+    #qrcode-container { display: flex; justify-content: center; align-items: center; aspect-ratio: 1; }
+    #qrcode-container canvas, #qrcode-container svg { max-width: 100%; height: auto; display: block; }
+    .laser { position: absolute; left: 0; right: 0; top: -12%; height: 12%; background: linear-gradient(180deg, transparent, rgba(53,224,255,.55)); border-bottom: 2px solid var(--cyan); box-shadow: 0 6px 18px var(--cyan); opacity: 0; pointer-events: none; }
+    .plate.scan .laser { animation: scan .9s ease-in-out; }
+    @keyframes scan { 0% { top: -12%; opacity: 1; } 100% { top: 100%; opacity: 1; } }
+    .bracket { position: absolute; width: 22px; height: 22px; border: 2px solid var(--amber); filter: drop-shadow(0 0 6px rgba(255,176,32,.6)); }
+    .bracket.tl { top: 8px; left: 8px; border-right: 0; border-bottom: 0; }
+    .bracket.tr { top: 8px; right: 8px; border-left: 0; border-bottom: 0; }
+    .bracket.bl { bottom: 8px; left: 8px; border-right: 0; border-top: 0; }
+    .bracket.br { bottom: 8px; right: 8px; border-left: 0; border-top: 0; }
+
+    .readout { width: 100%; font-family: var(--font-mono); font-size: .76rem; color: var(--muted); background: rgba(0,0,0,.35); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; }
+    .readout div { display: flex; gap: 10px; min-width: 0; }
+    .readout span:first-child { color: var(--amber); flex: none; width: 4.2em; }
+    .readout span:last-child { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .out { align-items: center; }
+
+    @media (max-width: 760px) {
+      .grid { grid-template-columns: 1fr; }
+      .panel + .panel { border-left: 0; border-top: 1px solid var(--line); }
+      header { padding: 16px 18px 14px; flex-wrap: wrap; }
+      .panel { padding: 18px; }
+      .status { margin-left: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gear-canvas" class="fx" aria-hidden="true"></canvas>
+  <canvas id="spark-canvas" class="fx" aria-hidden="true"></canvas>
+
+  <main class="machine" id="machine">
+    <div class="hazard" aria-hidden="true"></div>
+    <header>
+      <svg class="logo-gear" viewBox="0 0 100 100" aria-hidden="true">
+        <path fill="currentColor" fill-rule="evenodd" d="M43 4h14l3 13 8 3 11-7 10 10-7 11 3 8 13 3v14l-13 3-3 8 7 11-10 10-11-7-8 3-3 13H43l-3-13-8-3-11 7-10-10 7-11-3-8L2 57V43l13-3 3-8-7-11 10-10 11 7 8-3zM50 32a18 18 0 100 36 18 18 0 000-36z"/>
+      </svg>
+      <div>
+        <div class="eyebrow">QR Forge // Smart Factory</div>
+        <h1>QR Code Generator</h1>
+      </div>
+      <div class="status" id="status" role="status" aria-live="polite"><span class="led"></span><span id="status-text">พร้อมผลิต</span></div>
+    </header>
+
+    <div class="grid">
+      <section class="panel" aria-label="แผงควบคุม">
+        <div class="panel-title">แผงควบคุม</div>
+
+        <div class="field">
+          <label for="url-input">1. วางลิงก์ URL ที่ต้องการ:</label>
+          <input type="url" id="url-input" placeholder="https://et.pim.ac.th" autocomplete="off" spellcheck="false">
+        </div>
+
+        <div class="field">
+          <div class="row">
+            <span class="label" id="logo-label">2. ใส่ Logo ตรงกลาง:</span>
+            <label class="switch">
+              <input type="checkbox" id="logo-toggle" checked aria-labelledby="logo-label">
+              <span class="track"><span class="knob"></span></span>
+              <span class="switch-state" id="logo-state">เปิด</span>
+            </label>
+          </div>
+          <div class="logo-zone" id="logo-zone">
+            <div>
+              <div class="drop" id="drop">
+                <span class="thumb" id="thumb"></span>
+                <span class="drop-text"><b id="logo-name">โลโก้เริ่มต้น</b>คลิกหรือลากรูปมาวางเพื่อเปลี่ยน</span>
+                <input type="file" id="logo-input" accept="image/*" aria-label="อัปโหลดรูปภาพ Logo ตรงกลาง">
+              </div>
+              <button type="button" class="link-btn" id="logo-reset" hidden>กลับไปใช้โลโก้เริ่มต้น</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="filename-input">3. ตั้งชื่อไฟล์ดาวน์โหลด:</label>
+          <input type="text" id="filename-input" placeholder="my-qrcode" autocomplete="off">
+        </div>
+
+        <div class="field">
+          <span class="label">4. สีของ QR Code:</span>
+          <div class="swatches" id="swatches">
+            <button type="button" class="swatch" style="--c:#9a1032" data-color="#9a1032" aria-pressed="true" aria-label="แดงเลือดหมู (สีเดิม)" title="แดงเลือดหมู (สีเดิม)"></button>
+            <button type="button" class="swatch" style="--c:#0f172a" data-color="#0f172a" aria-pressed="false" aria-label="เหล็กกล้าเข้ม" title="เหล็กกล้าเข้ม"></button>
+            <button type="button" class="swatch" style="--c:#000000" data-color="#000000" aria-pressed="false" aria-label="ดำสนิท" title="ดำสนิท"></button>
+            <button type="button" class="swatch" style="--c:#1e3a8a" data-color="#1e3a8a" aria-pressed="false" aria-label="กรมท่า" title="กรมท่า"></button>
+            <button type="button" class="swatch" style="--c:#1d4ed8" data-color="#1d4ed8" aria-pressed="false" aria-label="น้ำเงิน" title="น้ำเงิน"></button>
+            <button type="button" class="swatch" style="--c:#0e6f8a" data-color="#0e6f8a" aria-pressed="false" aria-label="ฟ้าอุตสาหกรรม" title="ฟ้าอุตสาหกรรม"></button>
+            <button type="button" class="swatch" style="--c:#15803d" data-color="#15803d" aria-pressed="false" aria-label="เขียว" title="เขียว"></button>
+            <button type="button" class="swatch" style="--c:#b8420a" data-color="#b8420a" aria-pressed="false" aria-label="ส้มเตาหลอม" title="ส้มเตาหลอม"></button>
+            <button type="button" class="swatch" style="--c:#b91c1c" data-color="#b91c1c" aria-pressed="false" aria-label="แดงสด" title="แดงสด"></button>
+            <button type="button" class="swatch" style="--c:#be185d" data-color="#be185d" aria-pressed="false" aria-label="ชมพูบานเย็น" title="ชมพูบานเย็น"></button>
+            <button type="button" class="swatch" style="--c:#6d28d9" data-color="#6d28d9" aria-pressed="false" aria-label="ม่วง" title="ม่วง"></button>
+            <button type="button" class="swatch" style="--c:#78350f" data-color="#78350f" aria-pressed="false" aria-label="น้ำตาล" title="น้ำตาล"></button>
+          </div>
+        </div>
+
+        <div class="btn-group">
+          <button type="button" class="btn btn-generate" id="btn-generate">อัปเดต QR Code</button>
+          <button type="button" class="btn btn-download" id="btn-download">ดาวน์โหลด .PNG</button>
+        </div>
+      </section>
+
+      <section class="panel out" aria-label="ชิ้นงาน QR Code">
+        <div class="panel-title" style="width:100%">ช่องผลิตชิ้นงาน</div>
+        <div class="bay">
+          <div class="ring" aria-hidden="true">
+            <svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="97" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 9"/><circle cx="100" cy="100" r="90" fill="none" stroke="currentColor" stroke-width=".6" stroke-dasharray="40 14"/></svg>
+          </div>
+          <span class="bracket tl"></span><span class="bracket tr"></span><span class="bracket bl"></span><span class="bracket br"></span>
+          <div class="plate" id="plate">
+            <div id="qrcode-container"></div>
+            <div class="laser"></div>
+          </div>
+        </div>
+        <div class="readout">
+          <div><span>DATA</span><span id="ro-data">https://et.pim.ac.th</span></div>
+          <div><span>LOGO</span><span id="ro-logo">เปิด</span></div>
+          <div><span>SPEC</span><span>260×260 px · ECC H · PNG</span></div>
+          <div><span>COUNT</span><span id="ro-count">ผลิตแล้ว 1 ชิ้น</span></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    /* ================= QR ================= */
+    const defaultUrl = "https://et.pim.ac.th";
+    const defaultLogoUrl = "https://lh3.googleusercontent.com/d/1HQHLoqjgKjX3nhGZdTxG4gtNQgug3Amw";
+    // โลโก้สำรอง (รูปเฟือง) ใช้เมื่อโหลดโลโก้เริ่มต้นจากอินเทอร์เน็ตไม่ได้
+    const fallbackLogoUrl = "data:image/svg+xml;utf8," + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="#263242" fill-rule="evenodd" d="M43 4h14l3 13 8 3 11-7 10 10-7 11 3 8 13 3v14l-13 3-3 8 7 11-10 10-11-7-8 3-3 13H43l-3-13-8-3-11 7-10-10 7-11-3-8L2 57V43l13-3 3-8-7-11 10-10 11 7 8-3zM50 32a18 18 0 100 36 18 18 0 000-36z"/></svg>');
+
+    let baseLogoUrl = fallbackLogoUrl;   // โลโก้เริ่มต้นที่ใช้งานได้จริง
+    let currentLogoUrl = fallbackLogoUrl;
+    let logoEnabled = true;
+    let currentColor = "#9a1032";
+    let produced = 1;
+
+    const $ = id => document.getElementById(id);
+    const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const qrCode = new QRCodeStyling({
+      width: 260,
+      height: 260,
+      type: "canvas",
+      data: defaultUrl,
+      image: "",
+      dotsOptions: { color: currentColor, type: "rounded" },
+      cornersSquareOptions: { color: currentColor, type: "extra-rounded" },
+      cornersDotOptions: { color: currentColor, type: "dot" },
+      backgroundOptions: { color: "#ffffff" },
+      imageOptions: { crossOrigin: "anonymous", margin: 6, imageSize: 0.35, hideBackgroundDots: true },
+      qrOptions: { errorCorrectionLevel: "H" }
+    });
+
+    const activeImage = () => (logoEnabled ? currentLogoUrl : "");
+
+    function setStatus(text, busy) {
+      $("status-text").textContent = text;
+      $("status").classList.toggle("busy", !!busy);
+    }
+
+    function playFx() {
+      const plate = $("plate");
+      plate.classList.remove("scan", "stamp");
+      void plate.offsetWidth;
+      plate.classList.add("scan", "stamp");
+      boost(2.5);
+    }
+
+    function refreshReadout() {
+      $("ro-logo").textContent = logoEnabled ? "เปิด · " + $("logo-name").textContent : "ปิด";
+      $("ro-count").textContent = "ผลิตแล้ว " + produced + " ชิ้น";
+      $("thumb").style.backgroundImage = 'url("' + currentLogoUrl + '")';
+    }
+
+    function render(extra, message) {
+      setStatus("กำลังผลิต...", true);
+      try {
+        qrCode.update(Object.assign({ image: activeImage() }, extra || {}));
+      } catch (err) {
+        setStatus("ผลิตไม่สำเร็จ ลองลิงก์ที่สั้นลง", false);
+        return;
+      }
+      produced++;
+      refreshReadout();
+      playFx();
+      setTimeout(() => setStatus(message || "อัปเดตแล้ว", false), reduceMotion ? 0 : 900);
+    }
+
+    // อัปเดต QR จาก URL ที่กรอก (ปุ่ม "อัปเดต QR Code")
+    function generateQR() {
+      const url = $("url-input").value.trim() || defaultUrl;
+      $("ro-data").textContent = url;
+      render({ data: url }, "อัปเดตแล้ว");
+    }
+
+    // อัปเดตโลโก้ทันทีเมื่อผู้ใช้เลือกไฟล์ใหม่
+    function useLogoFile(file) {
+      if (!file) return;
+      if (!file.type.startsWith("image/")) { setStatus("ไฟล์นี้ไม่ใช่รูปภาพ", false); return; }
+      const reader = new FileReader();
+      reader.onload = e => {
+        currentLogoUrl = e.target.result;
+        $("logo-name").textContent = file.name;
+        $("logo-reset").hidden = false;
+        render(null, "เปลี่ยนโลโก้แล้ว");
+      };
+      reader.readAsDataURL(file);
+    }
+    function handleLogoUpload(event) { useLogoFile(event.target.files[0]); }
+
+    function downloadQR() {
+      const filename = $("filename-input").value.trim() || "et-pim-qrcode";
+      qrCode.download({ name: filename, extension: "png" });
+      setStatus("ส่งออก " + filename + ".png", false);
+      boost(1.5);
+    }
+
+    // เปิด/ปิดโลโก้ตรงกลาง
+    function setLogoEnabled(on) {
+      logoEnabled = on;
+      $("logo-state").textContent = on ? "เปิด" : "ปิด";
+      $("logo-zone").classList.toggle("off", !on);
+      $("logo-input").disabled = !on;
+      $("logo-reset").disabled = !on;
+      render(null, on ? "ใส่โลโก้แล้ว" : "เอาโลโก้ออกแล้ว");
+    }
+
+    function setColor(color) {
+      currentColor = color;
+      document.querySelectorAll(".swatch").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.color === color)));
+      render({
+        dotsOptions: { color }, cornersSquareOptions: { color }, cornersDotOptions: { color }
+      }, "เปลี่ยนสีแล้ว");
+    }
+
+    function probeImage(url) {
+      return new Promise(resolve => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => resolve(true);
+        img.onerror = () => resolve(false);
+        img.src = url;
+      });
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      qrCode.append($("qrcode-container"));
+      qrCode.update({ image: activeImage() });
+      refreshReadout();
+
+      // ลองโหลดโลโก้เริ่มต้นของเดิม ถ้าโหลดได้จึงนำมาใช้
+      probeImage(defaultLogoUrl).then(ok => {
+        if (!ok) { $("logo-name").textContent = "โลโก้สำรอง (เฟือง)"; refreshReadout(); return; }
+        baseLogoUrl = defaultLogoUrl;
+        if (currentLogoUrl === fallbackLogoUrl) {
+          currentLogoUrl = defaultLogoUrl;
+          qrCode.update({ image: activeImage() });
+          refreshReadout();
+        }
+      });
+
+      $("btn-generate").addEventListener("click", e => { sparks(e.clientX, e.clientY, 38); generateQR(); });
+      $("btn-download").addEventListener("click", e => { sparks(e.clientX, e.clientY, 16, true); downloadQR(); });
+      $("url-input").addEventListener("keydown", e => { if (e.key === "Enter") generateQR(); });
+      $("filename-input").addEventListener("keydown", e => { if (e.key === "Enter") downloadQR(); });
+      $("logo-input").addEventListener("change", handleLogoUpload);
+      $("logo-toggle").addEventListener("change", e => setLogoEnabled(e.target.checked));
+      $("logo-reset").addEventListener("click", () => {
+        currentLogoUrl = baseLogoUrl;
+        $("logo-input").value = "";
+        $("logo-name").textContent = baseLogoUrl === defaultLogoUrl ? "โลโก้เริ่มต้น" : "โลโก้สำรอง (เฟือง)";
+        $("logo-reset").hidden = true;
+        render(null, "ใช้โลโก้เริ่มต้นแล้ว");
+      });
+      $("swatches").addEventListener("click", e => {
+        const b = e.target.closest(".swatch");
+        if (b && b.dataset.color !== currentColor) setColor(b.dataset.color);
+      });
+
+      const drop = $("drop");
+      ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("drag"); }));
+      ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("drag"); }));
+      drop.addEventListener("drop", e => useLogoFile(e.dataTransfer.files[0]));
+    });
+
+    /* ================= ฉากโรงงาน: เฟือง + ประกายไฟ ================= */
+    const gc = $("gear-canvas"), sc = $("spark-canvas");
+    const gx = gc.getContext("2d"), sx = sc.getContext("2d");
+    let W = 0, H = 0, TH = 10, T = 0, energy = 0, gears = [], parts = [];
+    const TAU = Math.PI * 2;
+
+    function boost(v) { energy = Math.min(6, energy + v); }
+
+    function chain(x, y, radii, dirs, col, speed) {
+      let px = x, py = y, pr = radii[0], pt = Math.max(8, Math.round(pr / (TH * 0.72))), ps = speed, pa = 0;
+      gears.push({ x: px, y: py, r: pr, t: pt, s: ps, a0: pa, col });
+      for (let i = 1; i < radii.length; i++) {
+        const r = radii[i], t = Math.max(8, Math.round(r / (TH * 0.72))), d = dirs[i - 1];
+        const nx = px + Math.cos(d) * (pr + r + TH), ny = py + Math.sin(d) * (pr + r + TH);
+        const a0 = d + Math.PI + (d - pa) * pt / t;   // จัดเฟสให้ฟันขบกันพอดี
+        const s = -ps * pt / t;
+        gears.push({ x: nx, y: ny, r, t, s, a0, col });
+        px = nx; py = ny; pr = r; pt = t; ps = s; pa = a0;
+      }
+    }
+
+    function layout() {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      W = innerWidth; H = innerHeight;
+      [gc, sc].forEach(c => { c.width = W * dpr; c.height = H * dpr; c.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0); });
+      const k = Math.max(0.5, Math.min(1.2, Math.min(W, H) / 780));
+      TH = 11 * k;
+      gears = [];
+      chain(W * 0.02, H * 0.96, [150 * k, 78 * k, 46 * k], [-0.55, -1.25], "255,176,32", 0.16);
+      chain(W * 0.99, H * 0.06, [120 * k, 62 * k, 38 * k], [2.55, 1.9], "53,224,255", -0.2);
+      chain(W * 0.97, H * 0.98, [70 * k, 40 * k], [-2.3], "255,176,32", 0.3);
+      drawGears();
+    }
+
+    function drawGears() {
+      gx.clearRect(0, 0, W, H);
+      for (const g of gears) {
+        const st = TAU / g.t, ro = g.r + TH;
+        gx.save();
+        gx.translate(g.x, g.y);
+        gx.rotate(g.a0 + g.s * T);
+        gx.beginPath();
+        for (let i = 0; i < g.t; i++) {
+          const b = i * st;
+          gx.lineTo(Math.cos(b + st * 0.05) * g.r, Math.sin(b + st * 0.05) * g.r);
+          gx.lineTo(Math.cos(b + st * 0.15) * ro, Math.sin(b + st * 0.15) * ro);
+          gx.lineTo(Math.cos(b + st * 0.35) * ro, Math.sin(b + st * 0.35) * ro);
+          gx.lineTo(Math.cos(b + st * 0.45) * g.r, Math.sin(b + st * 0.45) * g.r);
+        }
+        gx.closePath();
+        gx.moveTo(g.r * 0.26, 0);
+        gx.arc(0, 0, g.r * 0.26, 0, TAU, true);
+        const glow = Math.min(1, energy / 4);
+        gx.fillStyle = "rgba(" + g.col + "," + (0.045 + glow * 0.05) + ")";
+        gx.strokeStyle = "rgba(" + g.col + "," + (0.38 + glow * 0.4) + ")";
+        gx.lineWidth = 1.4;
+        gx.fill("evenodd");
+        gx.stroke();
+        gx.beginPath();
+        for (let j = 0; j < 5; j++) {
+          const a = j * TAU / 5, cx = Math.cos(a) * g.r * 0.62, cy = Math.sin(a) * g.r * 0.62;
+          gx.moveTo(cx + g.r * 0.15, cy);
+          gx.arc(cx, cy, g.r * 0.15, 0, TAU);
+        }
+        gx.strokeStyle = "rgba(" + g.col + ",0.22)";
+        gx.stroke();
+        gx.restore();
+      }
+    }
+
+    function sparks(x, y, n, cool) {
+      if (reduceMotion) return;
+      for (let i = 0; i < n; i++) {
+        const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6, v = 120 + Math.random() * 380;
+        parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.5 + Math.random() * 0.6, age: 0, cool });
+      }
+    }
+
+    function drawSparks(dt) {
+      sx.clearRect(0, 0, W, H);
+      if (!parts.length) return;
+      sx.lineCap = "round";
+      parts = parts.filter(p => p.age < p.life);
+      for (const p of parts) {
+        p.age += dt;
+        p.vy += 900 * dt;
+        const ox = p.x, oy = p.y;
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        const k = 1 - p.age / p.life;
+        sx.strokeStyle = p.cool ? "rgba(120,235,255," + k + ")" : "rgba(255," + Math.round(150 + 90 * k) + ",60," + k + ")";
+        sx.lineWidth = 2.2 * k + 0.4;
+        sx.beginPath();
+        sx.moveTo(ox - p.vx * dt, oy - p.vy * dt);
+        sx.lineTo(p.x, p.y);
+        sx.stroke();
+      }
+    }
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      T += dt * (1 + energy * 1.6);
+      energy *= Math.pow(0.25, dt);
+      drawGears();
+      drawSparks(dt);
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener("resize", layout);
+    layout();
+
+    if (!reduceMotion) {
+      requestAnimationFrame(loop);
+
+      // ขยับเมาส์ = เร่งเครื่อง, คลิกพื้นหลัง = ประกายไฟ
+      let lx = null, ly = null;
+      window.addEventListener("pointermove", e => {
+        if (lx !== null) boost(Math.hypot(e.clientX - lx, e.clientY - ly) * 0.0035);
+        lx = e.clientX; ly = e.clientY;
+      }, { passive: true });
+      window.addEventListener("pointerdown", e => {
+        if (!e.target.closest(".machine")) { sparks(e.clientX, e.clientY, 22); boost(1.2); }
+      });
+      window.addEventListener("keydown", () => boost(0.25));
+
+      // เอียงตัวเครื่องตามเมาส์ (เฉพาะอุปกรณ์ที่มีเมาส์)
+      if (matchMedia("(hover: hover) and (pointer: fine)").matches) {
+        const m = $("machine");
+        window.addEventListener("pointermove", e => {
+          const rx = (e.clientY / innerHeight - 0.5) * -3.2, ry = (e.clientX / innerWidth - 0.5) * 4.2;
+          m.style.transform = "perspective(1400px) rotateX(" + rx.toFixed(2) + "deg) rotateY(" + ry.toFixed(2) + "deg)";
+        }, { passive: true });
+        document.addEventListener("pointerleave", () => { m.style.transform = ""; });
+      }
+    }
+  </script>
+</body>
+</html>
