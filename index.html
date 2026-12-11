@@ -204,6 +204,15 @@
       box-shadow: 0 0 0 1px rgba(255,255,255,.2), 0 18px 40px rgba(0,0,0,.55), 0 0 50px rgba(53,224,255,.2);
       overflow: hidden;
     }
+    .plate { transition: background .45s ease, box-shadow .45s ease; }
+    #qrcode-container { transition: filter .55s ease; }
+    .plate.pending { background: #0b0f15; box-shadow: 0 0 0 1px var(--line), 0 18px 40px rgba(0,0,0,.55); }
+    .plate.pending #qrcode-container { filter: brightness(.12) blur(.7px); }
+    .pending-note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 16px; text-align: center; font-family: var(--font-display); font-weight: 600; font-size: .95rem; color: var(--amber); text-shadow: 0 2px 10px #000; opacity: 0; pointer-events: none; transition: opacity .3s; }
+    .pending-note small { font-family: var(--font-body); font-weight: 400; font-size: .78rem; color: var(--muted); }
+    .plate.pending .pending-note { opacity: 1; }
+    .btn:disabled { opacity: .4; cursor: not-allowed; filter: none; box-shadow: none; }
+    .btn:disabled::after { display: none; }
     .plate.stamp { animation: stamp .45s cubic-bezier(.2,1.6,.4,1); }
     @keyframes stamp { 0% { transform: scale(.9) rotate(-2deg); } 100% { transform: none; } }
     #qrcode-container { display: flex; justify-content: center; align-items: center; aspect-ratio: 1; }
@@ -306,8 +315,8 @@
         </div>
 
         <div class="btn-group">
-          <button type="button" class="btn btn-generate" id="btn-generate">อัปเดต QR Code</button>
-          <button type="button" class="btn btn-download" id="btn-download">ดาวน์โหลด .PNG</button>
+          <button type="button" class="btn btn-generate" id="btn-generate">สร้าง QR Code</button>
+          <button type="button" class="btn btn-download" id="btn-download" disabled>ดาวน์โหลด .PNG</button>
         </div>
       </section>
 
@@ -318,16 +327,17 @@
             <svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="97" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 9"/><circle cx="100" cy="100" r="90" fill="none" stroke="currentColor" stroke-width=".6" stroke-dasharray="40 14"/></svg>
           </div>
           <span class="bracket tl"></span><span class="bracket tr"></span><span class="bracket bl"></span><span class="bracket br"></span>
-          <div class="plate" id="plate">
+          <div class="plate pending" id="plate">
             <div id="qrcode-container"></div>
+            <div class="pending-note" id="pending-note"><span>ยังไม่ได้สร้าง QR Code</span><small>กดปุ่ม "สร้าง QR Code" เพื่อแสดงผล</small></div>
             <div class="laser"></div>
           </div>
         </div>
         <div class="readout">
-          <div><span>DATA</span><span id="ro-data">https://et.pim.ac.th</span></div>
+          <div><span>DATA</span><span id="ro-data">ยังไม่ได้สร้าง</span></div>
           <div><span>LOGO</span><span id="ro-logo">เปิด</span></div>
-          <div><span>SPEC</span><span>260×260 px · ECC H · PNG</span></div>
-          <div><span>COUNT</span><span id="ro-count">ผลิตแล้ว 1 ชิ้น</span></div>
+          <div><span>SPEC</span><span>260×260 px - ECC H - PNG</span></div>
+          <div><span>COUNT</span><span id="ro-count">ยังไม่ได้ผลิต</span></div>
         </div>
       </section>
     </div>
@@ -345,7 +355,9 @@
     let currentLogoUrl = fallbackLogoUrl;
     let logoEnabled = true;
     let currentColor = "#9a1032";
-    let produced = 1;
+    let produced = 0;
+    let shownData = null;   // URL ของ QR ที่แสดงอยู่ (null = ยังไม่ได้กดสร้าง)
+    const HINT = 'ตั้งค่าแล้ว กด "สร้าง QR Code"';
 
     const $ = id => document.getElementById(id);
     const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -380,30 +392,42 @@
     }
 
     function refreshReadout() {
-      $("ro-logo").textContent = logoEnabled ? "เปิด · " + $("logo-name").textContent : "ปิด";
-      $("ro-count").textContent = "ผลิตแล้ว " + produced + " ชิ้น";
+      $("ro-logo").textContent = logoEnabled ? "เปิด - " + $("logo-name").textContent : "ปิด";
+      $("ro-count").textContent = produced ? "ผลิตแล้ว " + produced + " ชิ้น" : "ยังไม่ได้ผลิต";
       $("thumb").style.backgroundImage = 'url("' + currentLogoUrl + '")';
     }
 
+    const isPending = () => $("plate").classList.contains("pending");
+    function setPending(on) {
+      $("plate").classList.toggle("pending", on);
+      $("btn-download").disabled = on;
+    }
+
     function render(extra, message) {
-      setStatus("กำลังผลิต...", true);
+      const pending = isPending();
+      if (!pending) setStatus("กำลังผลิต...", true);
       try {
         qrCode.update(Object.assign({ image: activeImage() }, extra || {}));
       } catch (err) {
         setStatus("ผลิตไม่สำเร็จ ลองลิงก์ที่สั้นลง", false);
-        return;
+        return false;
       }
-      produced++;
       refreshReadout();
+      if (pending) { setStatus(HINT, false); return true; }   // ยังเป็นเงาอยู่จนกว่าจะกดสร้าง
       playFx();
       setTimeout(() => setStatus(message || "อัปเดตแล้ว", false), reduceMotion ? 0 : 900);
+      return true;
     }
 
-    // อัปเดต QR จาก URL ที่กรอก (ปุ่ม "อัปเดต QR Code")
+    // สร้าง QR จาก URL ที่กรอก (ปุ่ม "สร้าง QR Code")
     function generateQR() {
       const url = $("url-input").value.trim() || defaultUrl;
+      setPending(false);
+      if (!render({ data: url }, "สร้าง QR Code แล้ว")) { setPending(true); return; }
+      shownData = url;
+      produced++;
       $("ro-data").textContent = url;
-      render({ data: url }, "อัปเดตแล้ว");
+      refreshReadout();
     }
 
     // อัปเดตโลโก้ทันทีเมื่อผู้ใช้เลือกไฟล์ใหม่
@@ -422,6 +446,7 @@
     function handleLogoUpload(event) { useLogoFile(event.target.files[0]); }
 
     function downloadQR() {
+      if (isPending()) { setStatus('กด "สร้าง QR Code" ก่อนดาวน์โหลด', false); return; }
       const filename = $("filename-input").value.trim() || "et-pim-qrcode";
       qrCode.download({ name: filename, extension: "png" });
       setStatus("ส่งออก " + filename + ".png", false);
@@ -474,6 +499,13 @@
 
       $("btn-generate").addEventListener("click", e => { sparks(e.clientX, e.clientY, 38); generateQR(); });
       $("btn-download").addEventListener("click", e => { sparks(e.clientX, e.clientY, 16, true); downloadQR(); });
+      // แก้ลิงก์หลังสร้างแล้ว = กลับเป็นเงาจนกว่าจะกดสร้างใหม่
+      $("url-input").addEventListener("input", e => {
+        const v = e.target.value.trim() || defaultUrl;
+        const stale = v !== shownData;
+        setPending(stale);
+        if (shownData !== null) setStatus(stale ? 'ลิงก์เปลี่ยน กด "สร้าง QR Code"' : "พร้อมผลิต", false);
+      });
       $("url-input").addEventListener("keydown", e => { if (e.key === "Enter") generateQR(); });
       $("filename-input").addEventListener("keydown", e => { if (e.key === "Enter") downloadQR(); });
       $("logo-input").addEventListener("change", handleLogoUpload);
